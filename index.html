@@ -741,6 +741,32 @@ table.verb-table tbody tr:hover{background:var(--blue-soft);}
 }
 .next-btn:hover{background:var(--navy);}
 .chip.chip-off{opacity:.4;}
+
+/* ===== Form tree (group > tense > affirmative/negative) ===== */
+.ftree{display:block;}
+.ftree-top{display:flex;flex-wrap:wrap;gap:8px;}
+.fnode{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;padding:8px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--cream);color:var(--ink);cursor:pointer;user-select:none;transition:all .15s ease;}
+.fnode .fbox{width:20px;height:20px;border-radius:6px;border:1.5px solid var(--line);background:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:13px;line-height:1;color:#fff;flex:none;}
+.fnode .fcount{font-size:11.5px;font-weight:700;color:var(--ink-soft);background:rgba(0,0,0,.06);border-radius:20px;padding:2px 7px;}
+.fnode .fcaret{font-size:11px;color:var(--ink-soft);}
+.fnode.part{border-color:var(--blue);background:var(--blue-soft);color:var(--navy);}
+.fnode.part .fbox{border-color:var(--blue);}
+.fnode.part .fbox::after{content:"–";color:var(--blue);font-weight:800;}
+.fnode.all{background:var(--navy);border-color:var(--navy);color:#fff;}
+.fnode.all .fbox{background:var(--blue);border-color:#fff;}
+.fnode.all .fbox::after{content:"✓";}
+.fnode.all .fcount,.fnode.all .fcaret{color:#fff;background:rgba(255,255,255,.2);}
+.fnode.all .fcaret{background:none;}
+.fnode.open{box-shadow:0 0 0 3px var(--blue-soft);}
+.fnode.leafdirect.all .fbox{display:none;}
+.fnode.leafdirect .fbox{display:none;}
+.fpanel{margin-top:12px;padding:14px;border-radius:12px;border:1.5px solid var(--blue);background:#fff;}
+.fpanel-title{font-size:12px;font-weight:800;letter-spacing:.04em;color:var(--ink-soft);margin-bottom:10px;text-transform:uppercase;}
+.fpanel-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;}
+.fpanel-row:last-child{margin-bottom:0;}
+.fsub{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 4px 26px;padding-left:12px;border-left:3px solid var(--blue-soft);}
+.fnode.off{opacity:.4;}
+
 .lesson-select{width:100%;padding:10px 12px;border-radius:12px;border:1.5px solid #D6E0EE;font-size:15px;font-family:inherit;background:#fff;color:var(--ink);}
 .diff-box{margin:10px 0 4px;padding:10px 14px;background:#F7F9FC;border:1px solid #E1E8F2;border-radius:12px;text-align:left;}
 .diff-label{font-size:12px;color:var(--ink-soft);margin-top:6px;}
@@ -3852,28 +3878,146 @@ const MODE_NOTES = {
   blank: '✍ Normal: you see a sentence with a blank. Type the word in the form shown.',
   sentence: '✍✍ Difficult: you see an English sentence. Type the whole sentence in Japanese (hiragana or kanji, both OK). Tap 💡 Hint to see the words you need.',
 };
-function renderUnifiedFormChips(wrap, displayPos) {
-  // Save chips for the tab that is CURRENTLY displayed (before switching)
-  if (currentPosTab && currentPosTab !== displayPos) {
-    wrap.querySelectorAll('.chip[data-form-key]').forEach(chip => {
-      formSelectionState[currentPosTab][chip.dataset.formKey] = chip.classList.contains('selected');
+// ---- Form tree: group > tense (or type) > affirmative / negative ----
+// Each group lists its keys in UNIFIED_FORMS. "sub" nodes are the second level.
+const FORM_TREE = [
+  { label: 'Polite',  subs: [ { label: 'Present', leaves: [['Affirmative','polite_present'],['Negative','polite_negative']] },
+                             { label: 'Past',    leaves: [['Affirmative','polite_past'],['Negative','polite_pastneg']] } ] },
+  { label: 'Plain',   subs: [ { label: 'Present', leaves: [['Affirmative','plain_present'],['Negative','plain_negative']] },
+                             { label: 'Past',    leaves: [['Affirmative','plain_past'],['Negative','plain_pastneg']] } ] },
+  { label: 'て-form', key: 'te' },
+  { label: 'Conditional', subs: [ { label: '〜たら', leaves: [['Affirmative','tara'],['Negative','tara_neg']] },
+                                 { label: '〜ば',   leaves: [['Affirmative','conditional_ba'],['Negative','conditional_ba_neg']] } ] },
+  { label: 'Continuous', subs: [ { label: 'Present', leaves: [['Affirmative','continuous'],['Negative','continuous_neg']] },
+                                { label: 'Past',    leaves: [['Affirmative','continuous_past'],['Negative','continuous_pastneg']] } ] },
+  { label: 'Potential', subs: [ { label: 'Present', leaves: [['Affirmative','potential'],['Negative','potential_neg']] },
+                                { label: 'Past',    leaves: [['Affirmative','potential_past'],['Negative','potential_pastneg']] } ] },
+  { label: 'Volitional (〜よう)', key: 'volitional' },
+  { label: 'Command', key: 'command' },
+  { label: 'Prohibitive (〜な)', key: 'prohibitive' },
+  { label: 'Passive', subs: [ { label: 'Present', leaves: [['Affirmative','passive'],['Negative','passive_neg']] },
+                              { label: 'Past',    leaves: [['Affirmative','passive_past'],['Negative','passive_pastneg']] } ] },
+  { label: 'Causative', subs: [ { label: 'Present', leaves: [['Affirmative','causative'],['Negative','causative_neg']] },
+                                { label: 'Past',    leaves: [['Affirmative','causative_past'],['Negative','causative_pastneg']] } ] },
+  { label: 'Causative-Passive', subs: [ { label: 'Present', leaves: [['Affirmative','causative_passive'],['Negative','causative_passive_neg']] },
+                                        { label: 'Past',    leaves: [['Affirmative','causative_passive_past'],['Negative','causative_passive_pastneg']] } ] },
+  { label: 'Desire (〜たい)', subs: [ { label: 'Present', leaves: [['Affirmative','desire'],['Negative','desire_neg']] },
+                                     { label: 'Past',    leaves: [['Affirmative','desire_past'],['Negative','desire_pastneg']] } ] },
+  { label: 'Adverb', key: 'adverb' },
+  { label: 'Before a Noun (〜な)', key: 'before_noun' },
+];
+const UF_BY_KEY = {};
+UNIFIED_FORMS.forEach(uf => { UF_BY_KEY[uf.key] = uf; });
+
+// Build the tree for one part of speech: drop forms that POS doesn't have,
+// and turn a group with just one form into a plain button.
+function buildFormTree(pos) {
+  const has = k => { const uf = UF_BY_KEY[k]; return uf && uf.map[pos] !== null && uf.map[pos] !== undefined; };
+  const fullLabel = k => { const uf = UF_BY_KEY[k]; return (uf.labelByPos && uf.labelByPos[pos]) || uf.label; };
+  const out = [];
+  FORM_TREE.forEach(g => {
+    if (g.key) { if (has(g.key)) out.push({ kind: 'leaf', label: fullLabel(g.key), keys: [g.key] }); return; }
+    const subs = [];
+    g.subs.forEach(sb => {
+      const leaves = sb.leaves.filter(l => has(l[1])).map(l => ({ label: l[0], key: l[1] }));
+      if (leaves.length) subs.push({ label: sb.label, leaves });
     });
-  }
-  wrap.innerHTML = '';
-  if (!displayPos) return;
-  UNIFIED_FORMS.forEach(uf => {
-    if (uf.map[displayPos] === null || uf.map[displayPos] === undefined) return;
-    const chip = document.createElement('div');
-    chip.className = 'chip' + (formSelectionState[displayPos][uf.key] ? ' selected' : '');
-    chip.dataset.formKey = uf.key;
-    chip.textContent = (uf.labelByPos && uf.labelByPos[displayPos]) || uf.label;
-    if (lessonLimit() && formLesson(uf.key, displayPos) > lessonLimit()) { chip.classList.add('chip-off'); chip.title = 'Not in Genki I up to Lesson ' + lessonLimit(); }
-    chip.addEventListener('click', () => {
-      chip.classList.toggle('selected');
-      formSelectionState[displayPos][uf.key] = chip.classList.contains('selected');
-    });
-    wrap.appendChild(chip);
+    if (!subs.length) return;
+    const allKeys = subs.flatMap(sb => sb.leaves.map(l => l.key));
+    if (allKeys.length === 1) { out.push({ kind: 'leaf', label: fullLabel(allKeys[0]), keys: allKeys }); return; }
+    out.push({ kind: 'group', label: g.label, subs, keys: allKeys });
   });
+  return out;
+}
+
+// Shared renderer. state = { formKey: bool }, ui = { openGroup, openSubs:Set }
+function renderFormTree(wrap, pos, state, ui) {
+  wrap.innerHTML = '';
+  if (!pos) return;
+  const lim = lessonLimit();
+  const isOff = k => !!(lim && formLesson(k, pos) > lim);
+  const count = keys => keys.filter(k => state[k]).length;
+  const rerender = () => renderFormTree(wrap, pos, state, ui);
+  const setKeys = (keys, val) => { keys.forEach(k => { state[k] = val; }); };
+  const toggleKeys = keys => { setKeys(keys, count(keys) !== keys.length); };
+  const tree = buildFormTree(pos);
+
+  const root = document.createElement('div'); root.className = 'ftree';
+  const top = document.createElement('div'); top.className = 'ftree-top'; root.appendChild(top);
+
+  const mkNode = (label, keys, opts) => {
+    opts = opts || {};
+    const n = document.createElement('div');
+    const c = count(keys);
+    n.className = 'fnode' + (c === keys.length ? ' all' : (c > 0 ? ' part' : '')) + (opts.open ? ' open' : '') + (opts.direct ? ' leafdirect' : '') + (keys.every(isOff) ? ' off' : '');
+    if (!opts.direct) {
+      const box = document.createElement('span'); box.className = 'fbox'; box.title = 'Select / clear everything inside';
+      box.addEventListener('click', e => { e.stopPropagation(); toggleKeys(keys); rerender(); });
+      n.appendChild(box);
+    }
+    const t = document.createElement('span'); t.textContent = label; n.appendChild(t);
+    if (!opts.direct && opts.showCount !== false) {
+      const cnt = document.createElement('span'); cnt.className = 'fcount'; cnt.textContent = c + '/' + keys.length; n.appendChild(cnt);
+    }
+    if (opts.expandable) { const car = document.createElement('span'); car.className = 'fcaret'; car.textContent = opts.open ? '▴' : '▾'; n.appendChild(car); }
+    return n;
+  };
+
+  let openGroup = null;
+  tree.forEach(node => {
+    if (node.kind === 'leaf') {
+      const n = mkNode(node.label, node.keys, { direct: true });
+      if (isOff(node.keys[0])) n.title = 'Not in Genki I up to Lesson ' + lim;
+      n.addEventListener('click', () => { toggleKeys(node.keys); rerender(); });
+      top.appendChild(n);
+      return;
+    }
+    const isOpen = ui.openGroup === node.label;
+    const n = mkNode(node.label, node.keys, { expandable: true, open: isOpen });
+    n.addEventListener('click', () => { ui.openGroup = isOpen ? null : node.label; rerender(); });
+    top.appendChild(n);
+    if (isOpen) openGroup = node;
+  });
+
+  if (openGroup) {
+    const panel = document.createElement('div'); panel.className = 'fpanel';
+    const title = document.createElement('div'); title.className = 'fpanel-title'; title.textContent = openGroup.label; panel.appendChild(title);
+    const row = document.createElement('div'); row.className = 'fpanel-row'; panel.appendChild(row);
+    openGroup.subs.forEach(sb => {
+      const sKeys = sb.leaves.map(l => l.key);
+      const subId = openGroup.label + '|' + sb.label;
+      if (sb.leaves.length === 1) {
+        const l = sb.leaves[0];
+        const n = mkNode(sb.label + ', ' + l.label, [l.key], { direct: true });
+        n.addEventListener('click', () => { toggleKeys([l.key]); rerender(); });
+        row.appendChild(n); return;
+      }
+      const open = ui.openSubs.has(subId);
+      const n = mkNode(sb.label, sKeys, { expandable: true, open });
+      n.addEventListener('click', () => { if (open) ui.openSubs.delete(subId); else ui.openSubs.add(subId); rerender(); });
+      row.appendChild(n);
+      if (open) {
+        const sub = document.createElement('div'); sub.className = 'fsub';
+        sb.leaves.forEach(l => {
+          const ch = document.createElement('div');
+          ch.className = 'chip' + (state[l.key] ? ' selected' : '') + (isOff(l.key) ? ' chip-off' : '');
+          ch.textContent = l.label;
+          if (isOff(l.key)) ch.title = 'Not in Genki I up to Lesson ' + lim;
+          ch.addEventListener('click', () => { state[l.key] = !state[l.key]; rerender(); });
+          sub.appendChild(ch);
+        });
+        row.appendChild(sub);
+      }
+    });
+    root.appendChild(panel);
+  }
+  wrap.appendChild(root);
+}
+function allFormKeysFor(pos) { return buildFormTree(pos).flatMap(n => n.keys); }
+
+const practiceFormUI = { openGroup: null, openSubs: new Set() };
+function renderUnifiedFormChips(wrap, displayPos) {
+  renderFormTree(wrap, displayPos, displayPos ? formSelectionState[displayPos] : null, practiceFormUI);
 }
 
 function attachChipToggle(container) {
@@ -3907,17 +4051,13 @@ document.getElementById('pos-chips').querySelectorAll('.chip.pos-tab').forEach(c
 
 document.getElementById('form-select-all').addEventListener('click', () => {
   if (!currentPosTab) return;
-  formChipsWrap.querySelectorAll('.chip').forEach(c => {
-    c.classList.add('selected');
-    formSelectionState[currentPosTab][c.dataset.formKey] = true;
-  });
+  allFormKeysFor(currentPosTab).forEach(k => { formSelectionState[currentPosTab][k] = true; });
+  renderUnifiedFormChips(formChipsWrap, currentPosTab);
 });
 document.getElementById('form-select-none').addEventListener('click', () => {
   if (!currentPosTab) return;
-  formChipsWrap.querySelectorAll('.chip').forEach(c => {
-    c.classList.remove('selected');
-    formSelectionState[currentPosTab][c.dataset.formKey] = false;
-  });
+  allFormKeysFor(currentPosTab).forEach(k => { formSelectionState[currentPosTab][k] = false; });
+  renderUnifiedFormChips(formChipsWrap, currentPosTab);
 });
 
 // Label style chips — single-select.
@@ -4485,27 +4625,9 @@ const gameFormSelectionState = {};
 const gameSelectedPosSet = new Set();
 let gameCurrentPosTab = null;
 
+const gameFormUI = { openGroup: null, openSubs: new Set() };
 function renderGameFormChips(wrap, displayPos) {
-  if (gameCurrentPosTab && gameCurrentPosTab !== displayPos) {
-    wrap.querySelectorAll('.chip[data-form-key]').forEach(chip => {
-      gameFormSelectionState[gameCurrentPosTab][chip.dataset.formKey] = chip.classList.contains('selected');
-    });
-  }
-  wrap.innerHTML = '';
-  if (!displayPos) return;
-  UNIFIED_FORMS.forEach(uf => {
-    if (uf.map[displayPos] === null || uf.map[displayPos] === undefined) return;
-    const chip = document.createElement('div');
-    chip.className = 'chip' + (gameFormSelectionState[displayPos][uf.key] ? ' selected' : '');
-    chip.dataset.formKey = uf.key;
-    chip.textContent = (uf.labelByPos && uf.labelByPos[displayPos]) || uf.label;
-    if (lessonLimit() && formLesson(uf.key, displayPos) > lessonLimit()) { chip.classList.add('chip-off'); chip.title = 'Not in Genki I up to Lesson ' + lessonLimit(); }
-    chip.addEventListener('click', () => {
-      chip.classList.toggle('selected');
-      gameFormSelectionState[displayPos][uf.key] = chip.classList.contains('selected');
-    });
-    wrap.appendChild(chip);
-  });
+  renderFormTree(wrap, displayPos, displayPos ? gameFormSelectionState[displayPos] : null, gameFormUI);
 }
 
 renderGameFormChips(gameFormChipsWrap, null);
@@ -4533,17 +4655,13 @@ document.getElementById('game-pos-chips').querySelectorAll('.chip.pos-tab').forE
 
 document.getElementById('game-form-select-all').addEventListener('click', () => {
   if (!gameCurrentPosTab) return;
-  gameFormChipsWrap.querySelectorAll('.chip').forEach(c => {
-    c.classList.add('selected');
-    gameFormSelectionState[gameCurrentPosTab][c.dataset.formKey] = true;
-  });
+  allFormKeysFor(gameCurrentPosTab).forEach(k => { gameFormSelectionState[gameCurrentPosTab][k] = true; });
+  renderGameFormChips(gameFormChipsWrap, gameCurrentPosTab);
 });
 document.getElementById('game-form-select-none').addEventListener('click', () => {
   if (!gameCurrentPosTab) return;
-  gameFormChipsWrap.querySelectorAll('.chip').forEach(c => {
-    c.classList.remove('selected');
-    gameFormSelectionState[gameCurrentPosTab][c.dataset.formKey] = false;
-  });
+  allFormKeysFor(gameCurrentPosTab).forEach(k => { gameFormSelectionState[gameCurrentPosTab][k] = false; });
+  renderGameFormChips(gameFormChipsWrap, gameCurrentPosTab);
 });
 document.getElementById('game-time-chips').querySelectorAll('.chip').forEach(chip => {
   chip.addEventListener('click', () => {
